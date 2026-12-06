@@ -10,6 +10,8 @@
     <SuperPMICollectIncompatible>true</SuperPMICollectIncompatible>
     <!-- Requires corerun -->
     <NativeAotIncompatible>true</NativeAotIncompatible>
+    <!-- https://github.com/dotnet/runtime/issues/127899 -->
+    <InterpreterIncompatible>true</InterpreterIncompatible>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="stackoverflowtester.cs" />
