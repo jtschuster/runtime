@@ -613,16 +613,12 @@ namespace ILCompiler.ObjectWriter
 
         private protected override void EmitRelocations(int sectionIndex, List<SymbolicRelocation> relocationList)
         {
+            if (relocationList.Count == 0)
+                return;
+
+            _resolvableRelocations.Add(sectionIndex, relocationList);
             foreach (var reloc in relocationList)
             {
-                if (!_resolvableRelocations.TryGetValue(sectionIndex, out List<SymbolicRelocation> resolvable))
-                {
-                    _resolvableRelocations[sectionIndex] = resolvable = new List<SymbolicRelocation>();
-                }
-                // Unconditionally add the reloc to our resolvable list; we do some amount of relocation resolution
-                // for all relocation types.
-                resolvable.Add(reloc);
-
                 // A few relocation types (table indices and IMAGE_REL type relocs in Webcil) need
                 // an additional runtime reloc as well to add a base address.
                 // We defer the actual RVA computation to EmitObjectFile, where webcil section
@@ -766,7 +762,7 @@ namespace ILCompiler.ObjectWriter
                         blobShrink[b] += (int)Relocation.GetSize(curReloc.Type) - size;
 
                         long nextStart = curReloc.Offset + Relocation.GetSize(curReloc.Type);
-                        long nextEnd = nextReloc is not null ? nextReloc.Offset : blob.End;
+                        long nextEnd = nextReloc?.Offset ?? blob.End;
                         long betweenSize = nextEnd - nextStart;
 
                         Debug.Assert(nextStart == sectionStream.Position);

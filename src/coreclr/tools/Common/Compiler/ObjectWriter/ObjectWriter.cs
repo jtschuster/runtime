@@ -24,8 +24,8 @@ namespace ILCompiler.ObjectWriter
     public abstract partial class ObjectWriter
     {
         protected virtual CodeDataLayout LayoutMode => CodeDataLayout.Unified;
-        private protected sealed record SymbolDefinition(int SectionIndex, long Value, int Size = 0, bool Global = false);
-        protected sealed record SymbolicRelocation(long Offset, RelocType Type, Utf8String SymbolName, long Addend = 0);
+        private protected readonly record struct SymbolDefinition(int SectionIndex, long Value, int Size = 0, bool Global = false);
+        protected readonly record struct SymbolicRelocation(long Offset, RelocType Type, Utf8String SymbolName, long Addend = 0);
         private sealed record BlockToRelocate(int SectionIndex, long Offset, byte[] Data, Relocation[] Relocations);
         private protected sealed record ChecksumsToCalculate(int SectionIndex, long Offset, Relocation[] ChecksumRelocations);
 
@@ -562,6 +562,19 @@ namespace ILCompiler.ObjectWriter
                 }
 
                 EmitSymbolRangeDefinition(rangeNodeName, startNodeName, endNodeName, endSymbol);
+            }
+
+            // Some relocations resolve locally, so these counts are upper bounds.
+            int[] relocationCounts = new int[_sectionIndexToRelocations.Count];
+            foreach (BlockToRelocate blockToRelocate in blocksToRelocate)
+            {
+                relocationCounts[blockToRelocate.SectionIndex] = checked(
+                    relocationCounts[blockToRelocate.SectionIndex] + blockToRelocate.Relocations.Length);
+            }
+            for (int i = 0; i < relocationCounts.Length; i++)
+            {
+                List<SymbolicRelocation> relocations = _sectionIndexToRelocations[i];
+                relocations.EnsureCapacity(checked(relocations.Count + relocationCounts[i]));
             }
 
             foreach (BlockToRelocate blockToRelocate in blocksToRelocate)
