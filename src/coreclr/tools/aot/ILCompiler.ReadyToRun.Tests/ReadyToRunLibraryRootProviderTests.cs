@@ -342,7 +342,7 @@ public class ReadyToRunLibraryRootProviderTests
         }
     }
 
-    private static ReadyToRunCompilerContext CreateContext(string? assemblyPath = null)
+    internal static ReadyToRunCompilerContext CreateContext(string? assemblyPath = null)
     {
         InstructionSetSupport instructionSetSupport = new(default, default, TargetArchitecture.X64);
         TargetDetails target = new(TargetArchitecture.X64, TargetOS.Linux, TargetAbi.NativeAot);

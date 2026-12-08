@@ -482,7 +482,7 @@ namespace ILCompiler.DependencyAnalysis
 
             _wasmUnboxingStubTargets = new NodeCache<MethodDesc, WasmUnboxingStubTargetNode>(CreateWasmUnboxingStubTargetNode);
 
-            _importMethods = new NodeCache<TypeAndMethod, IMethodNode>(CreateMethodEntrypoint);
+            _importMethods = new NodeCache<MethodEntrypointKey, IMethodNode>(CreateMethodEntrypoint);
 
             _localMethodCache = new NodeCache<MethodDesc, MethodWithGCInfo>(key =>
             {
@@ -663,11 +663,46 @@ namespace ILCompiler.DependencyAnalysis
             return _constructedHelpers.GetOrAdd(helperId);
         }
 
-        private NodeCache<TypeAndMethod, IMethodNode> _importMethods;
-
-        private IMethodNode CreateMethodEntrypoint(TypeAndMethod key)
+        internal readonly struct MethodEntrypointKey : IEquatable<MethodEntrypointKey>
         {
-            MethodWithToken method = key.Method;
+            public readonly MethodWithTokenKey Method;
+            public readonly bool IsInstantiatingStub;
+            public readonly bool IsPrecodeImportRequired;
+            public readonly bool IsJumpableImportRequired;
+
+            public MethodEntrypointKey(MethodWithTokenKey method, bool isInstantiatingStub, bool isPrecodeImportRequired, bool isJumpableImportRequired)
+            {
+                Method = method;
+                IsInstantiatingStub = isInstantiatingStub;
+                IsPrecodeImportRequired = isPrecodeImportRequired;
+                IsJumpableImportRequired = isJumpableImportRequired;
+            }
+
+            public bool Equals(MethodEntrypointKey other)
+            {
+                return Method.Equals(other.Method)
+                    && IsInstantiatingStub == other.IsInstantiatingStub
+                    && IsPrecodeImportRequired == other.IsPrecodeImportRequired
+                    && IsJumpableImportRequired == other.IsJumpableImportRequired;
+            }
+
+            public override bool Equals(object obj) => obj is MethodEntrypointKey other && Equals(other);
+
+            public override int GetHashCode()
+            {
+                return (Method.ConstrainedType?.GetHashCode() ?? 0)
+                    ^ unchecked(Method.GetHashCode() * 31)
+                    ^ (IsInstantiatingStub ? 0x40000000 : 0)
+                    ^ (IsPrecodeImportRequired ? 0x20000000 : 0)
+                    ^ (IsJumpableImportRequired ? 0x10000000 : 0);
+            }
+        }
+
+        private NodeCache<MethodEntrypointKey, IMethodNode> _importMethods;
+
+        private IMethodNode CreateMethodEntrypoint(MethodEntrypointKey key)
+        {
+            MethodWithToken method = new MethodWithToken(key.Method);
             bool isInstantiatingStub = key.IsInstantiatingStub;
             bool isPrecodeImportRequired = key.IsPrecodeImportRequired;
             MethodDesc compilableMethod = method.Method.GetCanonMethodTarget(CanonicalFormKind.Specific);
@@ -702,8 +737,13 @@ namespace ILCompiler.DependencyAnalysis
 
         public IMethodNode MethodEntrypoint(MethodWithToken method, bool isInstantiatingStub, bool isPrecodeImportRequired, bool isJumpableImportRequired)
         {
+            return MethodEntrypoint(new MethodWithTokenKey(method), isInstantiatingStub, isPrecodeImportRequired, isJumpableImportRequired);
+        }
+
+        internal IMethodNode MethodEntrypoint(MethodWithTokenKey method, bool isInstantiatingStub, bool isPrecodeImportRequired, bool isJumpableImportRequired)
+        {
             Debug.Assert(!isJumpableImportRequired || !isPrecodeImportRequired);
-            TypeAndMethod key = new TypeAndMethod(method.ConstrainedType, method, isInstantiatingStub, isPrecodeImportRequired, isJumpableImportRequired);
+            MethodEntrypointKey key = new MethodEntrypointKey(method, isInstantiatingStub, isPrecodeImportRequired, isJumpableImportRequired);
             return _importMethods.GetOrAdd(key);
         }
 

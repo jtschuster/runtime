@@ -138,6 +138,62 @@ namespace Internal.JitInterface
         }
     }
 
+    internal readonly struct MethodWithTokenKey : IEquatable<MethodWithTokenKey>
+    {
+        public readonly MethodDesc Method;
+        public readonly ModuleToken Token;
+        public readonly TypeDesc ConstrainedType;
+        public readonly bool Unboxing;
+        public readonly bool OwningTypeNotDerivedFromToken;
+        public readonly TypeDesc OwningType;
+
+        public MethodWithTokenKey(MethodDesc method, ModuleToken token, TypeDesc constrainedType, bool unboxing, TypeSystemEntity genericContextObject, TypeDesc devirtualizedMethodOwner = null, bool forceOwningTypeFromMethodDesc = false)
+        {
+            Debug.Assert(!method.IsUnboxingThunk());
+            Debug.Assert(genericContextObject is null or MethodDesc or TypeDesc);
+            Method = method;
+            Token = token;
+            ConstrainedType = constrainedType;
+            Unboxing = unboxing;
+            if (!forceOwningTypeFromMethodDesc)
+            {
+                OwningType = MethodWithToken.GetMethodTokenOwningType(method, token, constrainedType, genericContextObject, devirtualizedMethodOwner, out OwningTypeNotDerivedFromToken);
+            }
+            else
+            {
+                OwningType = method.OwningType;
+                OwningTypeNotDerivedFromToken = true;
+            }
+        }
+
+        public MethodWithTokenKey(MethodWithToken method)
+        {
+            Method = method.Method;
+            Token = method.Token;
+            ConstrainedType = method.ConstrainedType;
+            Unboxing = method.Unboxing;
+            OwningTypeNotDerivedFromToken = method.OwningTypeNotDerivedFromToken;
+            OwningType = method.OwningType;
+        }
+
+        public bool Equals(MethodWithTokenKey other)
+        {
+            return Method == other.Method
+                && Token.Equals(other.Token)
+                && OwningType == other.OwningType
+                && ConstrainedType == other.ConstrainedType
+                && Unboxing == other.Unboxing
+                && OwningTypeNotDerivedFromToken == other.OwningTypeNotDerivedFromToken;
+        }
+
+        public override bool Equals(object obj) => obj is MethodWithTokenKey other && Equals(other);
+
+        public override int GetHashCode()
+        {
+            return Method.GetHashCode() ^ unchecked(17 * Token.GetHashCode()) ^ unchecked(39 * (ConstrainedType?.GetHashCode() ?? 0));
+        }
+    }
+
     public class MethodWithToken
     {
         public readonly MethodDesc Method;
@@ -148,27 +204,22 @@ namespace Internal.JitInterface
         public readonly TypeDesc OwningType;
 
         public MethodWithToken(MethodDesc method, ModuleToken token, TypeDesc constrainedType, bool unboxing, TypeSystemEntity genericContextObject, TypeDesc devirtualizedMethodOwner = null, bool forceOwningTypeFromMethodDesc = false)
+            : this(new MethodWithTokenKey(method, token, constrainedType, unboxing, genericContextObject, devirtualizedMethodOwner, forceOwningTypeFromMethodDesc))
         {
-            Debug.Assert(!method.IsUnboxingThunk());
-            Debug.Assert(genericContextObject is null or MethodDesc or TypeDesc);
-            Method = method;
-            Token = token;
-            ConstrainedType = constrainedType;
-            Unboxing = unboxing;
-            if (!forceOwningTypeFromMethodDesc)
-            {
-                OwningType = GetMethodTokenOwningType(this, constrainedType, genericContextObject, devirtualizedMethodOwner, out OwningTypeNotDerivedFromToken);
-            }
-            else
-            {
-                OwningType = method.OwningType;
-                OwningTypeNotDerivedFromToken = true;
-            }
         }
 
-        private static TypeDesc GetMethodTokenOwningType(MethodWithToken methodToken, TypeDesc constrainedType, TypeSystemEntity genericContextObject, TypeDesc devirtualizedMethodOwner, out bool owningTypeNotDerivedFromToken)
+        internal MethodWithToken(MethodWithTokenKey key)
         {
-            ModuleToken moduleToken = methodToken.Token;
+            Method = key.Method;
+            Token = key.Token;
+            ConstrainedType = key.ConstrainedType;
+            Unboxing = key.Unboxing;
+            OwningType = key.OwningType;
+            OwningTypeNotDerivedFromToken = key.OwningTypeNotDerivedFromToken;
+        }
+
+        internal static TypeDesc GetMethodTokenOwningType(MethodDesc method, ModuleToken moduleToken, TypeDesc constrainedType, TypeSystemEntity genericContextObject, TypeDesc devirtualizedMethodOwner, out bool owningTypeNotDerivedFromToken)
+        {
             owningTypeNotDerivedFromToken = false;
 
             // Strip off method spec details. The owning type is only associated with a MethodDef or a MemberRef
@@ -181,7 +232,7 @@ namespace Internal.JitInterface
             if (moduleToken.TokenType == CorTokenType.mdtMethodDef)
             {
                 var methodDefinition = moduleToken.MetadataReader.GetMethodDefinition((MethodDefinitionHandle)moduleToken.Handle);
-                return HandleContext(moduleToken.Module, methodDefinition.GetDeclaringType(), methodToken.Method.OwningType, constrainedType, genericContextObject, devirtualizedMethodOwner, ref owningTypeNotDerivedFromToken);
+                return HandleContext(moduleToken.Module, methodDefinition.GetDeclaringType(), method.OwningType, constrainedType, genericContextObject, devirtualizedMethodOwner, ref owningTypeNotDerivedFromToken);
             }
 
             // At this point moduleToken must point at a MemberRef.
@@ -194,11 +245,11 @@ namespace Internal.JitInterface
                 case HandleKind.TypeSpecification:
                     {
                         Debug.Assert(devirtualizedMethodOwner == null); // Devirtualization is expected to always use a methoddef token
-                        return HandleContext(moduleToken.Module, memberRef.Parent, methodToken.Method.OwningType, constrainedType, genericContextObject, null, ref owningTypeNotDerivedFromToken);
+                        return HandleContext(moduleToken.Module, memberRef.Parent, method.OwningType, constrainedType, genericContextObject, null, ref owningTypeNotDerivedFromToken);
                     }
 
                 default:
-                    return methodToken.Method.OwningType;
+                    return method.OwningType;
             }
 
             static TypeDesc HandleContext(IEcmaModule module, EntityHandle handle, TypeDesc methodTargetOwner, TypeDesc constrainedType, TypeSystemEntity genericContextObject, TypeDesc devirtualizedMethodOwner, ref bool owningTypeNotDerivedFromToken)
@@ -334,7 +385,7 @@ namespace Internal.JitInterface
 
         public override int GetHashCode()
         {
-            return Method.GetHashCode() ^ unchecked(17 * Token.GetHashCode()) ^ unchecked(39 * (ConstrainedType?.GetHashCode() ?? 0));
+            return new MethodWithTokenKey(this).GetHashCode();
         }
 
         public bool Equals(MethodWithToken methodWithToken)
@@ -342,14 +393,7 @@ namespace Internal.JitInterface
             if (methodWithToken == null)
                 return false;
 
-            bool equals = Method == methodWithToken.Method
-                && Token.Equals(methodWithToken.Token)
-                && OwningType == methodWithToken.OwningType
-                && ConstrainedType == methodWithToken.ConstrainedType
-                && Unboxing == methodWithToken.Unboxing
-                && OwningTypeNotDerivedFromToken == methodWithToken.OwningTypeNotDerivedFromToken;
-
-            return equals;
+            return new MethodWithTokenKey(this).Equals(new MethodWithTokenKey(methodWithToken));
         }
 
         public void AppendMangledName(NameMangler nameMangler, Utf8StringBuilder sb)
@@ -1504,6 +1548,11 @@ namespace Internal.JitInterface
 
         private MethodWithToken ComputeMethodWithToken(MethodDesc method, ref CORINFO_RESOLVED_TOKEN pResolvedToken, TypeDesc constrainedType, bool unboxing)
         {
+            return new MethodWithToken(ComputeMethodWithTokenKey(method, ref pResolvedToken, constrainedType, unboxing));
+        }
+
+        private MethodWithTokenKey ComputeMethodWithTokenKey(MethodDesc method, ref CORINFO_RESOLVED_TOKEN pResolvedToken, TypeDesc constrainedType, bool unboxing)
+        {
             ModuleToken token = _HandleToModuleToken(ref pResolvedToken, method, out TypeSystemEntity context, ref constrainedType, out bool strippedInstantiation);
 
             TypeDesc devirtualizedMethodOwner = null;
@@ -1515,7 +1564,7 @@ namespace Internal.JitInterface
             // For crossgen-generated IL stubs, we may only have access to the method token for the typical method definition.
             // This means that the owning type of the method may not be encoded in the method token.
             // bool methodTokenMightNotEncodeOwningType = MethodBeingCompiled.IsCompilerGeneratedILBodyForAsync();
-            return new MethodWithToken(method, token, constrainedType: constrainedType, unboxing: unboxing, genericContextObject: context, devirtualizedMethodOwner: devirtualizedMethodOwner, forceOwningTypeFromMethodDesc: strippedInstantiation);
+            return new MethodWithTokenKey(method, token, constrainedType: constrainedType, unboxing: unboxing, genericContextObject: context, devirtualizedMethodOwner: devirtualizedMethodOwner, forceOwningTypeFromMethodDesc: strippedInstantiation);
 
             ModuleToken _HandleToModuleToken(ref CORINFO_RESOLVED_TOKEN pResolvedToken, MethodDesc methodDesc, out TypeSystemEntity context, ref TypeDesc constrainedType, out bool strippedInstantiation)
             {
@@ -2777,7 +2826,7 @@ namespace Internal.JitInterface
                             // READYTORUN: FUTURE: Direct calls if possible
                             pResult->codePointerOrStubLookup.constLookup = CreateConstLookupToSymbol(
                                 _compilation.NodeFactory.MethodEntrypoint(
-                                    ComputeMethodWithToken(nonUnboxingMethod, ref resolvedToken, constrainedType, unboxing: isUnboxingStub),
+                                    ComputeMethodWithTokenKey(nonUnboxingMethod, ref resolvedToken, constrainedType, unboxing: isUnboxingStub),
                                     isInstantiatingStub: useInstantiatingStub,
                                     isPrecodeImportRequired: (flags & CORINFO_CALLINFO_FLAGS.CORINFO_CALLINFO_LDFTN) != 0,
                                     isJumpableImportRequired: false));
