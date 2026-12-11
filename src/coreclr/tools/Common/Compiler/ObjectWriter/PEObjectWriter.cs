@@ -565,13 +565,12 @@ namespace ILCompiler.ObjectWriter
 
         private protected override unsafe void EmitRelocations(int sectionIndex, List<SymbolicRelocation> relocationList)
         {
+            if (relocationList.Count == 0)
+                return;
+
+            _resolvableRelocations.Add(sectionIndex, relocationList);
             foreach (var reloc in relocationList)
             {
-                if (!_resolvableRelocations.TryGetValue(sectionIndex, out List<SymbolicRelocation> resolvable))
-                {
-                    _resolvableRelocations[sectionIndex] = resolvable = [];
-                }
-                resolvable.Add(reloc);
                 if (Relocation.GetFileRelocationType(reloc.Type) == reloc.Type)
                 {
                     // Gather file-level relocations that need to go into the .reloc
