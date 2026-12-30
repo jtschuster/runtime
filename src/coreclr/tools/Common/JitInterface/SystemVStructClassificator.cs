@@ -13,38 +13,28 @@ namespace Internal.JitInterface
 {
     internal static class SystemVStructClassificator
     {
+        [InlineArray(CLR_SYSTEMV_MAX_EIGHTBYTES_COUNT_TO_PASS_IN_REGISTERS)]
+        private struct EightByteBuffer<T>
+        {
+            private T _element0;
+        }
+
+        [InlineArray(SYSTEMV_MAX_NUM_FIELDS_IN_REGISTER_PASSED_STRUCT)]
+        private struct FieldBuffer<T>
+        {
+            private T _element0;
+        }
+
         private struct SystemVStructRegisterPassingHelper
         {
             internal SystemVStructRegisterPassingHelper(int totalStructSize)
             {
+                this = default;
                 StructSize = totalStructSize;
-                EightByteCount = 0;
-                InEmbeddedStruct = false;
-                CurrentUniqueOffsetField = 0;
                 LargestFieldOffset = -1;
 
-                EightByteClassifications = new SystemVClassificationType[CLR_SYSTEMV_MAX_EIGHTBYTES_COUNT_TO_PASS_IN_REGISTERS];
-                EightByteSizes = new int[CLR_SYSTEMV_MAX_EIGHTBYTES_COUNT_TO_PASS_IN_REGISTERS];
-                EightByteOffsets = new int[CLR_SYSTEMV_MAX_EIGHTBYTES_COUNT_TO_PASS_IN_REGISTERS];
-
-                FieldClassifications = new SystemVClassificationType[SYSTEMV_MAX_NUM_FIELDS_IN_REGISTER_PASSED_STRUCT];
-                FieldSizes = new int[SYSTEMV_MAX_NUM_FIELDS_IN_REGISTER_PASSED_STRUCT];
-                FieldOffsets = new int[SYSTEMV_MAX_NUM_FIELDS_IN_REGISTER_PASSED_STRUCT];
-
-                for (int i = 0; i < CLR_SYSTEMV_MAX_EIGHTBYTES_COUNT_TO_PASS_IN_REGISTERS; i++)
-                {
-                    EightByteClassifications[i] = SystemVClassificationTypeNoClass;
-                    EightByteSizes[i] = 0;
-                    EightByteOffsets[i] = 0;
-                }
-
-                // Initialize the work arrays
-                for (int i = 0; i < SYSTEMV_MAX_NUM_FIELDS_IN_REGISTER_PASSED_STRUCT; i++)
-                {
-                    FieldClassifications[i] = SystemVClassificationTypeNoClass;
-                    FieldSizes[i] = 0;
-                    FieldOffsets[i] = 0;
-                }
+                ((Span<SystemVClassificationType>)EightByteClassifications).Fill(SystemVClassificationTypeNoClass);
+                ((Span<SystemVClassificationType>)FieldClassifications).Fill(SystemVClassificationTypeNoClass);
             }
 
             // Input state.
@@ -52,17 +42,17 @@ namespace Internal.JitInterface
 
             // These fields are the output; these are what is computed by the classification algorithm.
             public int                         EightByteCount;
-            public SystemVClassificationType[] EightByteClassifications;
-            public int[]                       EightByteSizes;
-            public int[]                       EightByteOffsets;
+            public EightByteBuffer<SystemVClassificationType> EightByteClassifications;
+            public EightByteBuffer<int>        EightByteSizes;
+            public EightByteBuffer<int>        EightByteOffsets;
 
             // Helper members to track state.
             public bool                        InEmbeddedStruct;
             public int                         CurrentUniqueOffsetField; // A virtual field that could encompass many overlapping fields.
             public int                         LargestFieldOffset;
-            public SystemVClassificationType[] FieldClassifications;
-            public int[]                       FieldSizes;
-            public int[]                       FieldOffsets;
+            public FieldBuffer<SystemVClassificationType> FieldClassifications;
+            public FieldBuffer<int>            FieldSizes;
+            public FieldBuffer<int>            FieldOffsets;
         };
 
         public static void GetSystemVAmd64PassStructInRegisterDescriptor(TypeDesc typeDesc, out SYSTEMV_AMD64_CORINFO_STRUCT_REG_PASSING_DESCRIPTOR structPassInRegDescPtr)
